@@ -136,13 +136,49 @@ func (t *NetTransport) GetAutoBindPort() int {
 	return t.tcpListeners[0].Addr().(*net.TCPAddr).Port
 }
 
+// resolveAdvertiseAddr resolves hostname to IP address if needed
+func resolveAdvertiseAddr(addr string) net.IP {
+	if addr == "" {
+		return nil
+	}
+
+	// Check if it's already an IP address
+	if ip := net.ParseIP(addr); ip != nil {
+		return ip
+	}
+
+	// Try to resolve hostname to IP
+	ips, err := net.LookupIP(addr)
+	if err != nil {
+		log.Printf("Warning: Failed to resolve hostname '%s' to IP: %v. Using as-is.", addr, err)
+		return nil
+	}
+
+	// Prefer IPv4 address
+	for _, ip := range ips {
+		if ipv4 := ip.To4(); ipv4 != nil {
+			log.Printf("Resolved hostname '%s' to IPv4: %s", addr, ipv4.String())
+			return ipv4
+		}
+	}
+
+	// Fallback to first IP (could be IPv6)
+	if len(ips) > 0 {
+		log.Printf("Resolved hostname '%s' to IP: %s", addr, ips[0].String())
+		return ips[0]
+	}
+
+	log.Printf("Warning: No IP found for hostname '%s'. Using as-is.", addr)
+	return nil
+}
+
 // See Transport.
 func (t *NetTransport) FinalAdvertiseAddr(ip string, port int) (net.IP, int, error) {
 	var advertiseAddr net.IP
 	var advertisePort int
 	if ip != "" {
 		// If they've supplied an address, use that.
-		advertiseAddr = net.ParseIP(ip)
+		advertiseAddr = resolveAdvertiseAddr(ip)
 		if advertiseAddr == nil {
 			return nil, 0, fmt.Errorf("Failed to parse advertise address %q", ip)
 		}
